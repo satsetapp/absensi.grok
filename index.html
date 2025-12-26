@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aplikasi Absensi Guru</title>
+  <!-- TailwindCSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    /* Custom gradasi warna */
+    .bg-gradient-primary { background: linear-gradient(to right, #3b82f6, #1d4ed8); }
+    /* Hide sections by default */
+    .hidden { display: none; }
+  </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col">
+  <!-- Loading Spinner (optional) -->
+  <div id="loading" class="hidden fixed inset-0 bg-white bg-opacity-75 flex items-center justify-center z-50">
+    <div class="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500"></div>
+  </div>
+
+  <!-- Login Section -->
+  <section id="login" class="flex-1 flex items-center justify-center p-4">
+    <div class="bg-white p-6 rounded-lg shadow-md w-full max-w-md">
+      <h1 class="text-2xl font-bold mb-4 text-center">Login Absensi Guru</h1>
+      <form id="loginForm" class="space-y-4">
+        <input type="text" id="username" placeholder="Username" class="w-full p-2 border rounded" required>
+        <input type="password" id="password" placeholder="Password" class="w-full p-2 border rounded" required>
+        <button type="submit" class="w-full py-3 bg-blue-500 text-white rounded-lg text-lg">Login</button>
+      </form>
+      <p id="loginError" class="text-red-500 mt-2 text-center hidden"></p>
+    </div>
+  </section>
+
+  <!-- Dashboard Section (Admin Only) -->
+  <section id="dashboard" class="hidden flex-1 p-4">
+    <h1 class="text-2xl font-bold mb-4">Dashboard Admin</h1>
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+      <div class="bg-white p-4 rounded-lg shadow-md">
+        <h2 class="font-semibold">Absen Hari Ini</h2>
+        <p id="totalAbsen" class="text-3xl">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-lg shadow-md">
+        <h2 class="font-semibold">Tepat Waktu</h2>
+        <p id="tepatWaktu" class="text-3xl">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-lg shadow-md">
+        <h2 class="font-semibold">Terlambat</h2>
+        <p id="terlambat" class="text-3xl">0</p>
+      </div>
+    </div>
+    <input type="date" id="filterDate" class="mb-4 p-2 border rounded w-full md:w-auto">
+    <canvas id="monthlyChart" class="w-full h-64"></canvas>
+  </section>
+
+  <!-- Absensi Section (Guru Only) -->
+  <section id="absensi" class="hidden flex-1 flex items-center justify-center p-4">
+    <div class="bg-white p-6 rounded-lg shadow-md w-full max-w-md text-center">
+      <h1 class="text-2xl font-bold mb-4">Absensi Hari Ini</h1>
+      <p id="todayDate" class="mb-4"></p>
+      <button id="absenBtn" class="w-full py-6 bg-green-500 text-white rounded-lg text-2xl touch-manipulation">ABSEN SEKARANG</button>
+      <p id="absenStatus" class="mt-4 text-lg"></p>
+      <p id="absenError" class="mt-2 text-red-500 hidden"></p>
+    </div>
+  </section>
+
+  <!-- Rekap Section -->
+  <section id="rekap" class="hidden flex-1 p-4">
+    <h1 class="text-2xl font-bold mb-4">Rekap Absensi</h1>
+    <div class="flex flex-col md:flex-row gap-4 mb-4">
+      <select id="rekapMonth" class="p-2 border rounded">
+        <!-- Options diisi JS -->
+      </select>
+      <select id="rekapYear" class="p-2 border rounded">
+        <!-- Options diisi JS -->
+      </select>
+      <select id="rekapMode" class="p-2 border rounded">
+        <option value="per bulan">Per Bulan</option>
+        <option value="per hari">Per Hari</option>
+      </select>
+      <input id="searchGuru" placeholder="Cari Nama Guru (Admin)" class="p-2 border rounded hidden">
+    </div>
+    <div id="rekapContent" class="bg-white p-4 rounded-lg shadow-md overflow-x-auto">
+      <!-- Tabel atau summary diisi JS -->
+    </div>
+  </section>
+
+  <!-- Bottom Navigation (Mobile) / Sidebar (Desktop) -->
+  <nav id="navigation" class="hidden fixed bottom-0 w-full bg-white shadow-md md:static md:w-64 md:h-screen md:p-4">
+    <ul class="flex justify-around md:flex-col md:space-y-4">
+      <li><button id="navDashboard" class="flex-1 py-3 md:py-2 flex items-center justify-center md:justify-start"><i data-lucide="layout-dashboard" class="mr-2"></i>Dashboard</button></li>
+      <li><button id="navAbsensi" class="flex-1 py-3 md:py-2 flex items-center justify-center md:justify-start"><i data-lucide="calendar-check" class="mr-2"></i>Absensi</button></li>
+      <li><button id="navRekap" class="flex-1 py-3 md:py-2 flex items-center justify-center md:justify-start"><i data-lucide="file-text" class="mr-2"></i>Rekap</button></li>
+      <li><button id="logout" class="flex-1 py-3 md:py-2 flex items-center justify-center md:justify-start text-red-500"><i data-lucide="log-out" class="mr-2"></i>Logout</button></li>
+    </ul>
+  </nav>
+
+  <script>
+    // Inisialisasi Lucide Icons
+    lucide.createIcons();
+
+    // Variabel global
+    const API_URL = 'https://script.google.com/macros/s/AKfycbxnO911OAtyL7J8XDF6e-Ndj9GvxRjjaiKqz2XJALD2L7JwnmhOSGgX1fw9eR9v7SoD/exec'; // Dapatkan dari Deploy Web App
+    let role = localStorage.getItem('role');
+    let username = localStorage.getItem('username');
+    let chart;
+
+    // Fungsi show/hide section
+    function showSection(sectionId) {
+      ['login', 'dashboard', 'absensi', 'rekap'].forEach(id => {
+        document.getElementById(id).classList.toggle('hidden', id !== sectionId);
+      });
+    }
+
+    // Check session on load
+    if (role) {
+      document.getElementById('navigation').classList.remove('hidden');
+      redirectBasedOnRole();
+    } else {
+      showSection('login');
+    }
+
+    // Login form handler
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const usernameInput = document.getElementById('username').value;
+      const password = document.getElementById('password').value;
+      const response = await fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify({ username: usernameInput, password })
+      });
+      const data = await response.json();
+      if (data.success) {
+        role = data.role;
+        username = data.username;
+        localStorage.setItem('role', role);
+        localStorage.setItem('username', username);
+        document.getElementById('navigation').classList.remove('hidden');
+        redirectBasedOnRole();
+      } else {
+        document.getElementById('loginError').textContent = data.message;
+        document.getElementById('loginError').classList.remove('hidden');
+      }
+    });
+
+    // Redirect berdasarkan role
+    function redirectBasedOnRole() {
+      if (role === 'Admin') {
+        loadDashboard();
+        showSection('dashboard');
+        document.getElementById('navAbsensi').classList.add('hidden'); // Hide absensi for admin
+        document.getElementById('searchGuru').classList.remove('hidden');
+      } else {
+        loadAbsensi();
+        showSection('absensi');
+        document.getElementById('navDashboard').classList.add('hidden'); // Hide dashboard for guru
+        document.getElementById('searchGuru').classList.add('hidden');
+      }
+    }
+
+    // Navigasi handlers
+    document.getElementById('navDashboard').addEventListener('click', () => { loadDashboard(); showSection('dashboard'); });
+    document.getElementById('navAbsensi').addEventListener('click', () => { loadAbsensi(); showSection('absensi'); });
+    document.getElementById('navRekap').addEventListener('click', () => { loadRekap(); showSection('rekap'); });
+    document.getElementById('logout').addEventListener('click', () => {
+      localStorage.clear();
+      location.reload();
+    });
+
+    // Load Dashboard
+    async function loadDashboard() {
+      const date = document.getElementById('filterDate').value;
+      const response = await fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'getDashboard', role, date })
+      });
+      const data = await response.json();
+      if (data.success) {
+        document.getElementById('totalAbsen').textContent = data.total;
+        document.getElementById('tepatWaktu').textContent = data.tepatWaktu;
+        document.getElementById('terlambat').textContent = data.terlambat;
+        renderChart(data.monthly);
+      }
+    }
+
+    // Render Chart.js
+    function renderChart(monthlyData) {
+      const ctx = document.getElementById('monthlyChart').getContext('2d');
+      if (chart) chart.destroy();
+      chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: monthlyData.map((_, i) => `Hari ${i+1}`),
+          datasets: [{
+            label: 'Total',
+            data: monthlyData.map(d => d.total),
+            borderColor: 'blue'
+          }, {
+            label: 'Tepat',
+            data: monthlyData.map(d => d.tepat),
+            borderColor: 'green'
+          }, {
+            label: 'Lambat',
+            data: monthlyData.map(d => d.lambat),
+            borderColor: 'red'
+          }]
+        },
+        options: { responsive: true }
+      });
+    }
+
+    // Load Absensi
+    async function loadAbsensi() {
+      const today = new Date().toLocaleDateString('id-ID');
+      document.getElementById('todayDate').textContent = `Tanggal: ${today}`;
+      // Check jika sudah absen (via getRekap hari ini)
+      const response = await fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'getRekap', role, username, month: new Date().getMonth() + 1, year: new Date().getFullYear(), mode: 'per hari' })
+      });
+      const data = await response.json();
+      const todayStr = new Date().toISOString().split('T')[0];
+      if (data.rekap[todayStr]) {
+        document.getElementById('absenBtn').disabled = true;
+        document.getElementById('absenStatus').textContent = `Sudah absen: ${data.rekap[todayStr][0][3]}`;
+      }
+    }
+
+    // Absen button handler
+    document.getElementById('absenBtn').addEventListener('click', async () => {
+      document.getElementById('absenBtn').disabled = true;
+      const response = await fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'absen', role, username })
+      });
+      const data = await response.json();
+      if (data.success) {
+        document.getElementById('absenStatus').textContent = `Absen sukses: ${data.status}`;
+      } else {
+        document.getElementById('absenError').textContent = data.message;
+        document.getElementById('absenError').classList.remove('hidden');
+        document.getElementById('absenBtn').disabled = false;
+      }
+    });
+
+    // Init rekap options
+    const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+    const currentMonth = getDefaultMonth() - 1;
+    months.forEach((m, i) => {
+      const option = document.createElement('option');
+      option.value = i + 1;
+      option.text = m;
+      if (i === currentMonth - 1) option.selected = true;
+      document.getElementById('rekapMonth').appendChild(option);
+    });
+    for (let y = 2020; y <= 2030; y++) {
+      const option = document.createElement('option');
+      option.value = y;
+      option.text = y;
+      if (y === new Date().getFullYear()) option.selected = true;
+      document.getElementById('rekapYear').appendChild(option);
+    }
+
+    // Fungsi default month seperti backend
+    function getDefaultMonth() {
+      const now = new Date();
+      return (now.getDate() >= 26) ? now.getMonth() + 2 : now.getMonth() + 1;
+    }
+
+    // Load Rekap
+    async function loadRekap() {
+      const month = parseInt(document.getElementById('rekapMonth').value);
+      const year = parseInt(document.getElementById('rekapYear').value);
+      const mode = document.getElementById('rekapMode').value;
+      const search = document.getElementById('searchGuru').value;
+      const response = await fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify({ action: 'getRekap', role, username, month, year, mode, search })
+      });
+      const data = await response.json();
+      if (data.success) {
+        const content = document.getElementById('rekapContent');
+        content.innerHTML = '';
+        if (mode === 'per bulan') {
+          content.innerHTML = `
+            <p>Total Hadir: ${data.rekap.total}</p>
+            <p>Tepat Waktu: ${data.rekap.tepat}</p>
+            <p>Terlambat: ${data.rekap.lambat}</p>
+          `;
+        } else {
+          const table = document.createElement('table');
+          table.classList.add('w-full', 'border-collapse');
+          table.innerHTML = '<thead><tr><th>Tanggal</th><th>Username</th><th>Waktu</th><th>Status</th></tr></thead><tbody></tbody>';
+          Object.keys(data.rekap).forEach(date => {
+            data.rekap[date].forEach(row => {
+              const tr = document.createElement('tr');
+              tr.innerHTML = `<td>${row[0]}</td><td>${row[1]}</td><td>${row[2]}</td><td>${row[3]}</td>`;
+              table.querySelector('tbody').appendChild(tr);
+            });
+          });
+          content.appendChild(table);
+        }
+      }
+    }
+
+    // Event listeners untuk filter rekap
+    ['rekapMonth', 'rekapYear', 'rekapMode', 'searchGuru'].forEach(id => {
+      document.getElementById(id).addEventListener('change', loadRekap);
+    });
+
+    // Filter date dashboard
+    document.getElementById('filterDate').addEventListener('change', loadDashboard);
+  </script>
+</body>
+</html>
